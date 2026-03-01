@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>📖 My Book Reader</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { font-family: Georgia, serif; background: #1a1a2e; color: #d4c5a9; min-height: 100vh; }
+
+#uploadScreen { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 30px 20px; text-align: center; }
+.u-icon { font-size: 4rem; margin-bottom: 16px; }
+.u-title { font-size: 1.5rem; color: #e94560; margin-bottom: 8px; font-style: italic; }
+.u-sub { font-size: 0.9rem; color: #888; margin-bottom: 32px; line-height: 1.7; }
+.u-box { width: 100%; max-width: 380px; border: 2px dashed #e94560; border-radius: 16px; padding: 36px 20px; cursor: pointer; background: #16213e; }
+.u-box p { color: #d4c5a9; font-size: 0.95rem; line-height: 1.8; }
+.u-box strong { color: #e94560; }
+#fileInput { display: none; }
+.u-btn { margin-top: 16px; width: 100%; max-width: 380px; padding: 16px; background: #e94560; color: white; border: none; border-radius: 12px; font-size: 1rem; font-family: inherit; font-weight: bold; cursor: pointer; }
+
+#loadingScreen { display: none; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; gap: 20px; padding: 20px; text-align: center; }
+.spinner { width: 50px; height: 50px; border: 4px solid #0f3460; border-top-color: #e94560; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#loadingText { color: #d4c5a9; font-size: 1rem; }
+#loadingProg { color: #e94560; font-size: 0.85rem; font-family: monospace; }
+
+#readerScreen { display: none; flex-direction: column; height: 100vh; height: 100dvh; }
+.header { background: #0f3460; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 10px; }
+.header-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.btn-back { background: none; border: none; color: #e94560; font-size: 1.1rem; cursor: pointer; padding: 4px 6px; flex-shrink: 0; }
+.book-title { font-size: 0.78rem; color: #e94560; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-badge { background: #e94560; color: white; padding: 4px 10px; border-radius: 20px; font-size: 0.72rem; font-family: monospace; white-space: nowrap; flex-shrink: 0; }
+.tabs { display: flex; background: #16213e; border-bottom: 1px solid #0f3460; flex-shrink: 0; }
+.tab { flex: 1; padding: 11px 6px; text-align: center; font-size: 0.78rem; color: #666; border: none; background: none; font-family: inherit; cursor: pointer; border-bottom: 2px solid transparent; }
+.tab.active { color: #e94560; border-bottom-color: #e94560; }
+
+#readView { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+.scroll-area { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 16px 10px; }
+.page-label { text-align: center; font-size: 0.7rem; color: #555; font-family: monospace; margin-bottom: 12px; letter-spacing: 0.06em; }
+
+.page-text { font-size: 1.1rem; line-height: 2.1; color: #d4c5a9; background: #16213e; border-radius: 12px; padding: 22px 18px; border: 1px solid #0f3460; word-break: break-word; -webkit-user-select: text; user-select: text; }
+.page-text.bookmarked { border-color: #e9a020; box-shadow: 0 0 0 2px rgba(233,160,32,0.2); }
+
+/* THE MAGIC — sentence highlighting */
+.sentence { display: inline; border-radius: 4px; transition: background 0.1s; cursor: pointer; }
+.sentence.active { background: #e94560; color: white; padding: 2px 3px; border-radius: 4px; }
+.sentence.read { color: #7a6a55; }
+.sentence.upcoming { color: #d4c5a9; }
+
+.page-hint { text-align: center; color: #555; font-size: 0.72rem; margin-top: 10px; }
+.bookmark-btn { width: 100%; margin-top: 12px; padding: 13px; border-radius: 10px; border: 1px dashed #555; background: none; color: #888; font-family: inherit; font-size: 0.88rem; cursor: pointer; }
+.bookmark-btn.on { border-color: #e9a020; color: #e9a020; background: rgba(233,160,32,0.08); }
+
+.controls { background: #16213e; border-top: 1px solid #0f3460; padding: 10px 14px 14px; flex-shrink: 0; }
+.prog-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.prog-bar { flex: 1; height: 6px; background: #0f3460; border-radius: 3px; cursor: pointer; }
+.prog-fill { height: 100%; background: #e94560; border-radius: 3px; pointer-events: none; transition: width 0.2s; }
+.prog-pct { font-size: 0.7rem; color: #666; font-family: monospace; white-space: nowrap; }
+.main-row { display: flex; align-items: center; gap: 8px; justify-content: center; margin-bottom: 10px; }
+.btn-play { background: #e94560; color: white; border: none; border-radius: 50%; width: 58px; height: 58px; font-size: 1.5rem; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 18px rgba(233,69,96,0.5); display: flex; align-items: center; justify-content: center; }
+.btn-play.paused { background: #555; box-shadow: none; }
+.btn-nav { background: #0f3460; color: #d4c5a9; border: none; border-radius: 10px; padding: 12px 18px; font-size: 0.88rem; cursor: pointer; font-family: inherit; }
+.speed-row { display: flex; align-items: center; gap: 6px; justify-content: center; margin-bottom: 10px; }
+.sp-lbl { color: #666; font-size: 0.75rem; }
+.btn-spd { background: #1a1a2e; color: #e94560; border: 1px solid #333; border-radius: 20px; padding: 5px 11px; font-size: 0.75rem; cursor: pointer; font-family: inherit; }
+.btn-spd.active { background: #e94560; color: white; border-color: #e94560; }
+.jump-row { display: flex; align-items: center; gap: 8px; justify-content: center; }
+.jump-row span { color: #666; font-size: 0.8rem; }
+.jump-row input { width: 68px; background: #1a1a2e; border: 1px solid #0f3460; color: #d4c5a9; padding: 7px; border-radius: 8px; text-align: center; font-family: monospace; font-size: 0.9rem; }
+.jump-row button { background: #0f3460; color: #d4c5a9; border: none; border-radius: 8px; padding: 7px 14px; font-size: 0.85rem; cursor: pointer; font-family: inherit; }
+
+#notesView { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+.subtabs { display: flex; gap: 8px; margin-bottom: 14px; }
+.stab { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #0f3460; background: none; color: #888; font-family: inherit; font-size: 0.85rem; cursor: pointer; text-align: center; }
+.stab.active { background: #e94560; color: white; border-color: #e94560; }
+.note-card { padding: 14px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #0f3460; background: #16213e; }
+.nc-pg { font-size: 0.72rem; color: #e9a020; font-family: monospace; margin-bottom: 5px; }
+.nc-txt { font-size: 0.85rem; color: #d4c5a9; line-height: 1.5; margin-bottom: 5px; }
+.nc-note { font-size: 0.78rem; color: #e94560; font-style: italic; }
+.nc-acts { display: flex; gap: 8px; margin-top: 10px; }
+.nc-go { flex: 1; background: #0f3460; color: #d4c5a9; border: none; border-radius: 8px; padding: 9px; font-size: 0.8rem; cursor: pointer; font-family: inherit; }
+.nc-del { background: rgba(233,69,96,0.15); color: #e94560; border: none; border-radius: 8px; padding: 9px 14px; font-size: 0.8rem; cursor: pointer; font-family: inherit; }
+.empty { text-align: center; color: #555; font-size: 0.85rem; padding: 40px 16px; line-height: 1.7; }
+.export-btn { width: 100%; background: #0f3460; color: #d4c5a9; border: none; border-radius: 12px; padding: 13px; font-size: 0.9rem; cursor: pointer; margin-top: 10px; font-family: inherit; }
+
+#hlBar { display: none; position: fixed; bottom: 230px; left: 50%; transform: translateX(-50%); background: #16213e; border: 1px solid #e94560; border-radius: 40px; padding: 9px 14px; gap: 10px; align-items: center; box-shadow: 0 4px 24px rgba(0,0,0,0.7); z-index: 500; white-space: nowrap; }
+#hlBar.show { display: flex; }
+.cbtn { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; flex-shrink: 0; }
+.cbtn:active { transform: scale(1.25); border-color: white; }
+.tbtn { background: #0f3460; color: #d4c5a9; border: none; border-radius: 20px; padding: 6px 11px; font-size: 0.78rem; cursor: pointer; font-family: inherit; }
+.tbtn.x { background: #e94560; color: white; }
+.highlight { border-radius: 3px; cursor: pointer; }
+
+.sheet-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 400; }
+.sheet-bg.show { display: block; }
+.sheet { position: fixed; bottom: 0; left: 0; right: 0; background: #16213e; border-radius: 20px 20px 0 0; border-top: 1px solid #e94560; padding: 22px 18px 40px; z-index: 401; transform: translateY(100%); transition: transform 0.28s ease; }
+.sheet.show { transform: translateY(0); }
+.sheet h3 { color: #e94560; font-size: 1rem; margin-bottom: 8px; }
+.sheet .prev { font-size: 0.78rem; color: #888; margin-bottom: 12px; font-style: italic; line-height: 1.4; }
+.sheet textarea { width: 100%; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 10px; color: #d4c5a9; padding: 12px; font-family: inherit; font-size: 1rem; resize: none; height: 90px; }
+.sheet-acts { display: flex; gap: 10px; margin-top: 12px; }
+.sheet-acts button { flex: 1; padding: 13px; border-radius: 10px; border: none; cursor: pointer; font-family: inherit; font-size: 1rem; }
+.s-save { background: #e94560; color: white; font-weight: bold; }
+.s-cancel { background: #0f3460; color: #d4c5a9; }
+</style>
+</head>
+<body>
+
+<div id="uploadScreen">
+  <div class="u-icon">📚</div>
+  <div class="u-title">My Book Reader</div>
+  <div class="u-sub">Reads like a teacher — highlights each sentence<br>as it speaks, page by page, non-stop.</div>
+  <div class="u-box" onclick="document.getElementById('fileInput').click()">
+    <p>📄 Tap to choose a PDF<br><br>
+    <strong>Each sentence lights up as it's read</strong><br>
+    <span style="color:#666;font-size:0.85rem">Auto-turns pages • Upload any book<br>Everything stays on your device</span></p>
+  </div>
+  <input type="file" id="fileInput" accept=".pdf,application/pdf">
+  <button class="u-btn" onclick="document.getElementById('fileInput').click()">📂 Choose PDF File</button>
+</div>
+
+<div id="loadingScreen">
+  <div class="spinner"></div>
+  <div id="loadingText">Opening your book…</div>
+  <div id="loadingProg"></div>
+</div>
+
+<div id="readerScreen">
+  <div class="header">
+    <div class="header-left">
+      <button class="btn-back" onclick="goToUpload()">⬅</button>
+      <div class="book-title" id="bookTitle">Book</div>
+    </div>
+    <span class="page-badge" id="pageBadge">Page 1</span>
+  </div>
+  <div class="tabs">
+    <button class="tab active" id="tabRead"  onclick="switchView('read')">📖 Read</button>
+    <button class="tab"        id="tabNotes" onclick="switchView('notes')">🔖 Notes</button>
+  </div>
+
+  <div id="readView">
+    <div class="scroll-area" id="scrollArea">
+      <div class="page-label" id="pageLabel">— Page 1 —</div>
+      <div class="page-text"  id="pageText"></div>
+      <p class="page-hint">💡 Tap any sentence to start reading from there • Long-press to highlight</p>
+      <button class="bookmark-btn" id="bookmarkBtn" onclick="toggleBookmark()">🔖 Bookmark this page</button>
+    </div>
+    <div class="controls">
+      <div class="prog-row">
+        <div class="prog-bar" id="progBar" onclick="seekClick(event)">
+          <div class="prog-fill" id="progFill" style="width:0%"></div>
+        </div>
+        <span class="prog-pct" id="progPct">0%</span>
+      </div>
+      <div class="main-row">
+        <button class="btn-nav" onclick="prevPage()">⏮ Prev</button>
+        <button class="btn-play" id="playBtn" onclick="togglePlay()">▶</button>
+        <button class="btn-nav" onclick="nextPage()">Next ⏭</button>
+      </div>
+      <div class="speed-row">
+        <span class="sp-lbl">Speed:</span>
+        <button class="btn-spd active" onclick="setSpeed(0.85)" id="sp085">Slow</button>
+        <button class="btn-spd"        onclick="setSpeed(1)"    id="sp1">Normal</button>
+        <button class="btn-spd"        onclick="setSpeed(1.25)" id="sp125">Fast</button>
+        <button class="btn-spd"        onclick="setSpeed(1.5)"  id="sp15">Faster</button>
+      </div>
+      <div class="jump-row">
+        <span>Go to page:</span>
+        <input type="number" id="jumpInput" inputmode="numeric" min="1">
+        <button onclick="jumpPage()">Go</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="notesView">
+    <div class="scroll-area">
+      <div class="subtabs">
+        <button class="stab active" id="stab0" onclick="switchSubTab('bookmarks')">📄 Bookmarks</button>
+        <button class="stab"        id="stab1" onclick="switchSubTab('highlights')">🖊 Highlights</button>
+      </div>
+      <div id="notesList"></div>
+      <button class="export-btn" onclick="exportNotes()">⬇️ Export Notes as Text</button>
+    </div>
+  </div>
+</div>
+
+<div id="hlBar">
+  <div class="cbtn" style="background:#f9e04b" ontouchstart="applyHL('#f9e04b','#333')"    onclick="applyHL('#f9e04b','#333')"></div>
+  <div class="cbtn" style="background:#7ee8a2" ontouchstart="applyHL('#7ee8a2','#1a1a2e')" onclick="applyHL('#7ee8a2','#1a1a2e')"></div>
+  <div class="cbtn" style="background:#f4a261" ontouchstart="applyHL('#f4a261','#1a1a2e')" onclick="applyHL('#f4a261','#1a1a2e')"></div>
+  <div class="cbtn" style="background:#74b9ff" ontouchstart="applyHL('#74b9ff','#1a1a2e')" onclick="applyHL('#74b9ff','#1a1a2e')"></div>
+  <button class="tbtn" onclick="openNoteSheet()">+ Note</button>
+  <button class="tbtn x" onclick="hideHL()">✕</button>
+</div>
+
+<div class="sheet-bg" id="sheetBg" onclick="closeSheet()"></div>
+<div class="sheet" id="sheet">
+  <h3>📝 Add a Note</h3>
+  <p class="prev" id="sheetPrev"></p>
+  <textarea id="noteInput" placeholder="Write your thought here…"></textarea>
+  <div class="sheet-acts">
+    <button class="s-cancel" onclick="closeSheet()">Cancel</button>
+    <button class="s-save"   onclick="saveNote()">Save</button>
+  </div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let PAGES=[],currentIdx=0,currentSent=0,totalPdfPages=0;
+let isPlaying=false,rate=0.85,bookId='',activeSubTab='bookmarks';
+let bookmarks=[],highlights=[],pendingSel=null,editingHLIdx=null;
+// Safari fires onend twice — this token ensures we only advance once per utterance
+let uttToken=0;
+
+function showScreen(id){
+  ['uploadScreen','loadingScreen','readerScreen'].forEach(s=>{document.getElementById(s).style.display='none';});
+  const el=document.getElementById(id);el.style.display='flex';el.style.flexDirection='column';
+}
+
+function splitSentences(text){
+  const raw=text.match(/[^.!?]+[.!?]+\s*/g)||[text];
+  return raw.map(s=>s.trim()).filter(s=>s.length>3);
+}
+
+document.getElementById('fileInput').addEventListener('change',e=>{
+  const f=e.target.files[0];if(f){loadPDF(f);e.target.value='';}
+});
+
+async function loadPDF(file){
+  showScreen('loadingScreen');
+  document.getElementById('loadingText').textContent='Opening "'+file.name+'"…';
+  document.getElementById('loadingProg').textContent='';
+  try{
+    const buf=await file.arrayBuffer();
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    totalPdfPages=pdf.numPages;PAGES=[];
+    for(let i=1;i<=totalPdfPages;i++){
+      document.getElementById('loadingProg').textContent='Loading page '+i+' of '+totalPdfPages+'…';
+      const page=await pdf.getPage(i);
+      const content=await page.getTextContent();
+      let lineMap={};
+      content.items.forEach(item=>{
+        if(!item.str.trim())return;
+        const y=Math.round(item.transform[5]);
+        if(!lineMap[y])lineMap[y]=[];
+        lineMap[y].push(item.str);
+      });
+      const sortedYs=Object.keys(lineMap).map(Number).sort((a,b)=>b-a);
+      const text=sortedYs.map(y=>lineMap[y].join(' ').trim()).filter(l=>l).join(' ');
+      const sentences=text.trim()?splitSentences(text):[];
+      PAGES.push({pdfPage:i,text,sentences});
+    }
+    bookId='bk_'+btoa(encodeURIComponent(file.name)).replace(/[^a-z0-9]/gi,'').slice(0,20);
+    document.getElementById('bookTitle').textContent=file.name.replace(/\.pdf$/i,'');
+    document.getElementById('jumpInput').max=totalPdfPages;
+    loadSavedData();
+    const saved=getSavedPos();currentIdx=saved.idx;currentSent=0;
+    showScreen('readerScreen');switchView('read');renderPage(-1);
+  }catch(err){
+    console.error(err);
+    alert('Could not read this PDF. Make sure it is a text-based PDF.\n\n'+err.message);
+    showScreen('uploadScreen');
+  }
+}
+
+function goToUpload(){stopSpeech();saveData();showScreen('uploadScreen');}
+
+function getSavedPos(){
+  try{return{idx:Math.min(parseInt(localStorage.getItem(bookId+'_idx')||'0'),PAGES.length-1)};}
+  catch(e){return{idx:0};}
+}
+function loadSavedData(){
+  try{bookmarks=JSON.parse(localStorage.getItem(bookId+'_bm')||'[]');}catch(e){bookmarks=[];}
+  try{highlights=JSON.parse(localStorage.getItem(bookId+'_hl')||'[]');}catch(e){highlights=[];}
+}
+function saveData(){
+  try{
+    localStorage.setItem(bookId+'_idx',currentIdx);
+    localStorage.setItem(bookId+'_bm',JSON.stringify(bookmarks));
+    localStorage.setItem(bookId+'_hl',JSON.stringify(highlights));
+  }catch(e){}
+}
+
+function renderPage(activeSent){
+  if(!PAGES.length)return;
+  const data=PAGES[currentIdx];
+  const el=document.getElementById('pageText');
+  document.getElementById('scrollArea').scrollTop=0;
+  const pageHLs=highlights.filter(h=>h.pageIdx===currentIdx);
+  const bmed=bookmarks.some(b=>b.pageIdx===currentIdx);
+
+  if(!data.sentences.length){
+    el.className='page-text';
+    el.innerHTML='<span style="color:#555;font-style:italic">(No readable text on this page)</span>';
+  } else {
+    let html=data.sentences.map((sent,i)=>{
+      let cls='sentence ';
+      if(i===activeSent)cls+='active';
+      else if(activeSent>=0&&i<activeSent)cls+='read';
+      else cls+='upcoming';
+      let inner=escH(sent);
+      pageHLs.forEach(h=>{
+        const e=escH(h.text);
+        inner=inner.split(e).join('<mark class="highlight" style="background:'+h.color+';color:'+h.tc+'" onclick="editHL('+highlights.indexOf(h)+')">'+e+'</mark>');
+      });
+      return '<span class="sentence" id="s'+i+'" data-i="'+i+'">'+inner+'</span> ';
+    }).join('');
+    el.className='page-text'+(bmed?' bookmarked':'');
+    el.innerHTML=html;
+
+    // Apply active/read classes and scroll active into view
+    if(activeSent>=0){
+      for(let i=0;i<data.sentences.length;i++){
+        const s=document.getElementById('s'+i);
+        if(!s)continue;
+        if(i===activeSent){s.className='sentence active';s.scrollIntoView({behavior:'smooth',block:'center'});}
+        else if(i<activeSent)s.className='sentence read';
+        else s.className='sentence upcoming';
+      }
+    }
+  }
+
+  document.getElementById('pageLabel').textContent='— Page '+data.pdfPage+' of '+totalPdfPages+' —';
+  document.getElementById('pageBadge').textContent='Page '+data.pdfPage+' / '+totalPdfPages;
+  const pct=Math.round(currentIdx/Math.max(PAGES.length-1,1)*100);
+  document.getElementById('progFill').style.width=pct+'%';
+  document.getElementById('progPct').textContent=pct+'%';
+  const btn=document.getElementById('bookmarkBtn');
+  btn.textContent=bmed?'✅ Bookmarked':'🔖 Bookmark this page';
+  btn.className='bookmark-btn'+(bmed?' on':'');
+  saveData();
+}
+
+function escH(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+// ── Core TTS: reads sentence by sentence, non-stop ────────────
+function togglePlay(){isPlaying?stopSpeech():startReading();}
+
+function startReading(){
+  if(!('speechSynthesis' in window)){alert('Text-to-speech not supported. Try Chrome or Safari.');return;}
+  setPlaying(true);
+  readSentence(currentIdx,currentSent);
+}
+
+function readSentence(pgIdx,sIdx){
+  if(!isPlaying)return;
+  const page=PAGES[pgIdx];
+  // Skip pages with no text
+  if(!page.sentences.length){
+    if(pgIdx<PAGES.length-1){setTimeout(()=>{if(isPlaying)readSentence(pgIdx+1,0);},200);}
+    else setPlaying(false);
+    return;
+  }
+  // Finished all sentences on this page → turn page
+  if(sIdx>=page.sentences.length){
+    if(pgIdx<PAGES.length-1){
+      currentIdx=pgIdx+1;currentSent=0;
+      renderPage(0);
+      setTimeout(()=>{if(isPlaying)readSentence(currentIdx,0);},700);
+    } else {
+      setPlaying(false);renderPage(-1);
+      setTimeout(()=>alert('🎉 You have finished reading the book!'),300);
+    }
+    return;
+  }
+
+  // New page — re-render with first sentence active
+  if(pgIdx!==currentIdx){currentIdx=pgIdx;currentSent=sIdx;renderPage(sIdx);}
+  else{currentSent=sIdx;updateActiveSentence(sIdx);}
+
+  window.speechSynthesis.cancel();
+  const utt=new SpeechSynthesisUtterance(page.sentences[sIdx]);
+  utt.rate=rate;
+  utt.lang='en-US';
+  utt.pitch=1.05;
+
+  const voices=window.speechSynthesis.getVoices();
+  const v=voices.find(v=>v.name.includes('Samantha'))||
+           voices.find(v=>v.name.includes('Google UK English Female'))||
+           voices.find(v=>v.name.includes('Google US English'))||
+           voices.find(v=>v.lang==='en-US'&&v.localService)||
+           voices.find(v=>v.lang==='en-US')||voices[0];
+  if(v)utt.voice=v;
+
+  const myToken=++uttToken; utt.onend=()=>{if(!isPlaying||myToken!==uttToken)return; uttToken++; readSentence(pgIdx,sIdx+1);}; 
+  utt.onerror=e=>{if(e.error==='interrupted'||myToken!==uttToken)return; uttToken++; if(isPlaying)readSentence(pgIdx,sIdx+1);}; 
+  window.speechSynthesis.speak(utt);
+}
+
+// Update just the sentence highlight classes without full re-render (faster)
+function updateActiveSentence(sIdx){
+  const page=PAGES[currentIdx];
+  for(let i=0;i<page.sentences.length;i++){
+    const s=document.getElementById('s'+i);
+    if(!s)return renderPage(sIdx); // fallback if DOM doesn't match
+    if(i===sIdx){s.className='sentence active';s.scrollIntoView({behavior:'smooth',block:'center'});}
+    else if(i<sIdx)s.className='sentence read';
+    else s.className='sentence upcoming';
+  }
+}
+
+function stopSpeech(){uttToken++;window.speechSynthesis.cancel();setPlaying(false);renderPage(-1);}
+function setPlaying(v){
+  isPlaying=v;
+  const btn=document.getElementById('playBtn');
+  btn.textContent=v?'⏸':'▶';
+  btn.className='btn-play'+(v?' paused':'');
+}
+
+function prevPage(){stopSpeech();if(currentIdx>0){currentIdx--;currentSent=0;renderPage(-1);}}
+function nextPage(){stopSpeech();if(currentIdx<PAGES.length-1){currentIdx++;currentSent=0;renderPage(-1);}}
+
+function setSpeed(s){
+  rate=s;
+  ['sp085','sp1','sp125','sp15'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  const m={0.85:'sp085',1:'sp1',1.25:'sp125',1.5:'sp15'};
+  if(m[s])document.getElementById(m[s]).classList.add('active');
+  if(isPlaying){stopSpeech();startReading();}
+}
+
+function seekClick(e){
+  const rect=document.getElementById('progBar').getBoundingClientRect();
+  const pct=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
+  stopSpeech();currentIdx=Math.floor(pct*(PAGES.length-1));currentSent=0;renderPage(-1);
+}
+function jumpPage(){
+  const val=parseInt(document.getElementById('jumpInput').value);
+  if(isNaN(val))return;
+  const idx=PAGES.findIndex(p=>p.pdfPage===val);
+  if(idx!==-1){stopSpeech();currentIdx=idx;currentSent=0;renderPage(-1);}
+}
+
+// Tap a sentence to jump reading to it
+document.addEventListener('click',e=>{
+  const sent=e.target.closest('.sentence');
+  if(!sent)return;
+  const i=parseInt(sent.dataset.i);
+  if(isNaN(i))return;
+  stopSpeech();
+  currentSent=i;
+  setPlaying(true);
+  readSentence(currentIdx,i);
+});
+
+function toggleBookmark(){
+  const idx=bookmarks.findIndex(b=>b.pageIdx===currentIdx);
+  if(idx===-1)bookmarks.push({pageIdx:currentIdx,pdfPage:PAGES[currentIdx].pdfPage,preview:PAGES[currentIdx].text.slice(0,120),note:'',ts:Date.now()});
+  else bookmarks.splice(idx,1);
+  saveData();renderPage(isPlaying?currentSent:-1);
+}
+
+let selTimer=null;
+document.addEventListener('selectionchange',()=>{
+  clearTimeout(selTimer);
+  selTimer=setTimeout(()=>{
+    const sel=window.getSelection();
+    if(!sel||sel.isCollapsed||!sel.toString().trim())return;
+    if(!document.getElementById('pageText').contains(sel.anchorNode))return;
+    pendingSel=sel.toString().trim();
+    document.getElementById('hlBar').classList.add('show');
+  },350);
+});
+document.addEventListener('touchstart',e=>{
+  if(!e.target.closest('#hlBar')&&!e.target.closest('#sheet')){
+    if(window.getSelection()?.isCollapsed)hideHL();
+  }
+},{passive:true});
+
+function hideHL(){document.getElementById('hlBar').classList.remove('show');}
+function applyHL(color,tc){
+  if(!pendingSel)return;
+  if(!highlights.find(h=>h.pageIdx===currentIdx&&h.text===pendingSel))
+    highlights.push({pageIdx:currentIdx,pdfPage:PAGES[currentIdx].pdfPage,text:pendingSel,color,tc,note:'',ts:Date.now()});
+  saveData();hideHL();window.getSelection().removeAllRanges();
+  renderPage(isPlaying?currentSent:-1);
+}
+function openNoteSheet(){
+  if(!pendingSel)return;editingHLIdx=null;
+  document.getElementById('sheetPrev').textContent='"'+pendingSel.slice(0,100)+'…"';
+  document.getElementById('noteInput').value='';showSheet();
+}
+function editHL(idx){
+  editingHLIdx=idx;
+  document.getElementById('sheetPrev').textContent='"'+highlights[idx].text.slice(0,100)+'…"';
+  document.getElementById('noteInput').value=highlights[idx].note||'';showSheet();
+}
+function showSheet(){
+  document.getElementById('sheetBg').classList.add('show');
+  document.getElementById('sheet').classList.add('show');
+  setTimeout(()=>document.getElementById('noteInput').focus(),300);
+}
+function closeSheet(){
+  document.getElementById('sheetBg').classList.remove('show');
+  document.getElementById('sheet').classList.remove('show');
+  editingHLIdx=null;
+}
+function saveNote(){
+  const note=document.getElementById('noteInput').value.trim();
+  if(editingHLIdx!==null){highlights[editingHLIdx].note=note;}
+  else if(pendingSel){
+    const ei=highlights.findIndex(h=>h.pageIdx===currentIdx&&h.text===pendingSel);
+    if(ei===-1)highlights.push({pageIdx:currentIdx,pdfPage:PAGES[currentIdx].pdfPage,text:pendingSel,color:'#f9e04b',tc:'#333',note,ts:Date.now()});
+    else highlights[ei].note=note;
+  }
+  saveData();closeSheet();hideHL();window.getSelection().removeAllRanges();
+  renderPage(isPlaying?currentSent:-1);
+}
+
+function switchView(v){
+  document.getElementById('readView').style.display=v==='read'?'flex':'none';
+  document.getElementById('notesView').style.display=v==='notes'?'flex':'none';
+  document.getElementById('tabRead').className='tab'+(v==='read'?' active':'');
+  document.getElementById('tabNotes').className='tab'+(v==='notes'?' active':'');
+  if(v==='notes')renderNotes();
+}
+function switchSubTab(t){
+  activeSubTab=t;
+  document.getElementById('stab0').className='stab'+(t==='bookmarks'?' active':'');
+  document.getElementById('stab1').className='stab'+(t==='highlights'?' active':'');
+  renderNotes();
+}
+function renderNotes(){
+  const list=document.getElementById('notesList');
+  if(activeSubTab==='bookmarks'){
+    if(!bookmarks.length){list.innerHTML='<div class="empty">No bookmarks yet.<br><br>Tap 🔖 Bookmark this page while reading.</div>';return;}
+    list.innerHTML=bookmarks.map((b,i)=>'<div class="note-card"><div class="nc-pg">📄 Page '+b.pdfPage+'</div><div class="nc-txt">'+b.preview+'…</div>'+(b.note?'<div class="nc-note">💬 '+b.note+'</div>':'')+'<div class="nc-acts"><button class="nc-go" onclick="goToIdx('+b.pageIdx+')">↗ Go to page</button><button class="nc-del" onclick="delBM('+i+')">🗑</button></div></div>').join('');
+  } else {
+    if(!highlights.length){list.innerHTML='<div class="empty">No highlights yet.<br><br>Long-press any text and choose a colour.</div>';return;}
+    list.innerHTML=highlights.map((h,i)=>'<div class="note-card"><div class="nc-pg" style="color:'+h.color+'">🖊 Page '+h.pdfPage+'</div><div class="nc-txt" style="background:'+h.color+';color:'+h.tc+';padding:5px 8px;border-radius:6px">'+h.text.slice(0,150)+'</div>'+(h.note?'<div class="nc-note">💬 '+h.note+'</div>':'')+'<div class="nc-acts"><button class="nc-go" onclick="goToIdx('+h.pageIdx+')">↗ Go to page</button><button class="nc-del" onclick="delHL('+i+')">🗑</button></div></div>').join('');
+  }
+}
+function goToIdx(idx){stopSpeech();currentIdx=idx;currentSent=0;renderPage(-1);switchView('read');}
+function delBM(i){bookmarks.splice(i,1);saveData();renderNotes();}
+function delHL(i){highlights.splice(i,1);saveData();renderNotes();}
+
+function exportNotes(){
+  const title=document.getElementById('bookTitle').textContent;
+  let out=title+'\nNotes & Highlights\n'+'='.repeat(40)+'\n\n';
+  if(bookmarks.length){out+='BOOKMARKS\n'+'-'.repeat(20)+'\n';bookmarks.forEach(b=>{out+='\nPage '+b.pdfPage+':\n'+b.preview+'…\n';if(b.note)out+='Note: '+b.note+'\n';});out+='\n';}
+  if(highlights.length){out+='HIGHLIGHTS\n'+'-'.repeat(20)+'\n';highlights.forEach(h=>{out+='\nPage '+h.pdfPage+':\n"'+h.text+'"\n';if(h.note)out+='Note: '+h.note+'\n';});}
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([out],{type:'text/plain'}));
+  a.download='notes_'+title.slice(0,20).replace(/\s/g,'_')+'.txt';a.click();
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA')return;
+  if(e.code==='Space'){e.preventDefault();togglePlay();}
+  if(e.code==='ArrowRight')nextPage();
+  if(e.code==='ArrowLeft')prevPage();
+});
+
+window.speechSynthesis&&(window.speechSynthesis.onvoiceschanged=()=>{});
+showScreen('uploadScreen');
+</script>
+</body>
+</html>
